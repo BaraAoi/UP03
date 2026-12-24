@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UP03 — загрузка файлов</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f1115;
+      color: #e6e8ee;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 16px;
+    }
+    h1 { font-size: 28px; margin-bottom: 8px; }
+    .sub { color: #8b93a7; margin-bottom: 28px; font-size: 14px; }
+    .drop {
+      width: 100%;
+      max-width: 560px;
+      border: 2px dashed #3a4152;
+      border-radius: 14px;
+      padding: 48px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+      background: #161a22;
+    }
+    .drop:hover, .drop.over { border-color: #5b8cff; background: #1a2030; }
+    .drop .icon { font-size: 40px; margin-bottom: 12px; }
+    .drop p { color: #aab2c5; font-size: 14px; }
+    .drop b { color: #5b8cff; }
+    #progress {
+      width: 100%;
+      max-width: 560px;
+      height: 8px;
+      background: #232838;
+      border-radius: 99px;
+      margin-top: 16px;
+      overflow: hidden;
+      display: none;
+    }
+    #progress > div { height: 100%; width: 0; background: #5b8cff; transition: width .15s; }
+    #msg { margin-top: 14px; font-size: 14px; min-height: 20px; }
+    #msg.ok { color: #4ade80; }
+    #msg.err { color: #f87171; }
+    .list {
+      width: 100%;
+      max-width: 560px;
+      margin-top: 32px;
+    }
+    .list h2 { font-size: 16px; color: #aab2c5; margin-bottom: 10px; }
+    .item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #161a22;
+      border: 1px solid #232838;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+    .item .name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: #e6e8ee;
+    }
+    .item .size { color: #8b93a7; white-space: nowrap; font-size: 12px; }
+    .item a, .item button {
+      color: #5b8cff;
+      text-decoration: none;
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .item button.del { color: #f87171; }
+    .empty { color: #5b6478; font-size: 13px; }
+    input[type=file] { display: none; }
+  </style>
+</head>
+<body>
+  <h1>UP03</h1>
+  <div class="sub">Загрузка файлов — до 100 МБ, можно несколько сразу</div>
+
+  <div class="drop" id="drop">
+    <div class="icon">📁</div>
+    <p>Перетащи файлы сюда или <b>нажми и выбери</b></p>
+  </div>
+  <input type="file" id="picker" multiple />
+
+  <div id="progress"><div></div></div>
+  <div id="msg"></div>
+
+  <div class="list">
+    <h2>Загруженные файлы</h2>
+    <div id="items"><div class="empty">Пусто</div></div>
+  </div>
+
+  <script>
+    const drop = document.getElementById('drop');
+    const picker = document.getElementById('picker');
+    const progress = document.getElementById('progress');
+    const bar = progress.querySelector('div');
+    const msg = document.getElementById('msg');
+
+    drop.addEventListener('click', () => picker.click());
+    picker.addEventListener('change', () => upload(picker.files));
+    ['dragover', 'dragenter'].forEach(e =>
+      drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add('over'); })
+    );
+    ['dragleave', 'drop'].forEach(e =>
+      drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.remove('over'); })
+    );
+    drop.addEventListener('drop', (ev) => upload(ev.dataTransfer.files));
+
+    function humanSize(n) {
+      if (n < 1024) return n + ' Б';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' КБ';
+      return (n / 1024 / 1024).toFixed(1) + ' МБ';
+    }
+
+    async function upload(files) {
+      if (!files || !files.length) return;
+      const fd = new FormData();
+      for (const f of files) fd.append('file', f);
+
+      progress.style.display = 'block';
+      bar.style.width = '0%';
+      msg.className = '';
+      msg.textContent = 'Загружаю…';
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/upload');
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) bar.style.width = Math.round((e.loaded / e.total) * 100) + '%';
+      };
+      xhr.onload = () => {
+        progress.style.display = 'none';
+        if (xhr.status === 200) {
+          msg.className = 'ok';
+          const r = JSON.parse(xhr.responseText);
+          msg.textContent = 'Готово: ' + r.files.map((f) => f.original).join(', ');
+          loadList();
+        } else {
+          msg.className = 'err';
+          let err = 'Ошибка загрузки';
+          try { err = JSON.parse(xhr.responseText).error || err; } catch {}
+          msg.textContent = err;
+        }
+      };
+      xhr.onerror = () => { progress.style.display = 'none'; msg.className = 'err'; msg.textContent = 'Сеть недоступна'; };
+      xhr.send(fd);
+    }
+
+    async function loadList() {
+      const res = await fetch('/files');
+      const r = await res.json();
+      const box = document.getElementById('items');
+      if (!r.files || !r.files.length) {
+        box.innerHTML = '<div class="empty">Пусто</div>';
+        return;
+      }
+      box.innerHTML = r.files.map((f) => `
+        <div class="item">
+          <span class="name" title="${f.name}">${f.name}</span>
+          <span class="size">${humanSize(f.size)}</span>
+          <a href="/files/${encodeURIComponent(f.name)}" download>Скачать</a>
+          <button class="del" data-name="${encodeURIComponent(f.name)}">Удалить</button>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('items').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button.del');
+      if (!btn) return;
+      await fetch('/files/' + btn.dataset.name, { method: 'DELETE' });
+      loadList();
+    });
+
+    loadList();
+  </script>
+</body>
+</html>
